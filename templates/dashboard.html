@@ -1,0 +1,278 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-12">
+        <h2>Trading Dashboard</h2>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Account Balance</h5>
+                <p class="card-text" id="balance">Loading...</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Search Instruments</h5>
+                <div class="input-group mb-3">
+                    <input type="text" class="form-control" id="searchInput" placeholder="Search forex pairs (e.g., EUR/USD)">
+                    <button class="btn btn-primary" onclick="searchInstruments()">Search</button>
+                </div>
+                <div id="searchResults"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Place Order</h5>
+                <form id="orderForm">
+                    <div class="mb-3">
+                        <label class="form-label">Instrument UIC</label>
+                        <input type="number" class="form-control" id="orderUic" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Amount</label>
+                        <input type="number" class="form-control" id="orderAmount" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Direction</label>
+                        <select class="form-select" id="orderDirection">
+                            <option value="Buy">Buy</option>
+                            <option value="Sell">Sell</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Order Type</label>
+                        <select class="form-select" id="orderType">
+                            <option value="Market">Market</option>
+                            <option value="Limit">Limit</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-success">Place Order</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Open Positions</h5>
+                <div id="positions">Loading...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Active Orders</h5>
+                <div id="orders">Loading...</div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let accountKey = null;
+
+    // Load account info on page load
+    window.onload = function() {
+        loadAccountInfo();
+    };
+
+    async function loadAccountInfo() {
+        try {
+            const response = await fetch('/api/account');
+            const data = await response.json();
+            
+            if (data.Data && data.Data.length > 0) {
+                accountKey = data.Data[0].AccountKey;
+                loadBalance();
+                loadPositions();
+                loadOrders();
+            }
+        } catch (error) {
+            console.error('Error loading account info:', error);
+        }
+    }
+
+    async function loadBalance() {
+        if (!accountKey) return;
+        
+        try {
+            const response = await fetch(`/api/balance?account_key=${accountKey}`);
+            const data = await response.json();
+            
+            if (data.TotalValue) {
+                document.getElementById('balance').textContent = 
+                    `${data.Currency} ${data.TotalValue.toFixed(2)}`;
+            }
+        } catch (error) {
+            console.error('Error loading balance:', error);
+        }
+    }
+
+    async function searchInstruments() {
+        const keywords = document.getElementById('searchInput').value;
+        if (!keywords) return;
+        
+        try {
+            const response = await fetch(`/api/search?keywords=${encodeURIComponent(keywords)}`);
+            const data = await response.json();
+            
+            const resultsDiv = document.getElementById('searchResults');
+            if (data.Data && data.Data.length > 0) {
+                let html = '<table class="table table-sm"><thead><tr><th>Symbol</th><th>Description</th><th>UIC</th></tr></thead><tbody>';
+                data.Data.forEach(instrument => {
+                    html += `<tr>
+                        <td>${instrument.Symbol}</td>
+                        <td>${instrument.Description}</td>
+                        <td>${instrument.Identifier}</td>
+                    </tr>`;
+                });
+                html += '</tbody></table>';
+                resultsDiv.innerHTML = html;
+            } else {
+                resultsDiv.innerHTML = '<p>No results found</p>';
+            }
+        } catch (error) {
+            console.error('Error searching instruments:', error);
+        }
+    }
+
+    async function loadPositions() {
+        if (!accountKey) return;
+        
+        try {
+            const response = await fetch(`/api/positions?account_key=${accountKey}`);
+            const data = await response.json();
+            
+            const positionsDiv = document.getElementById('positions');
+            if (data.Data && data.Data.length > 0) {
+                let html = '<table class="table table-sm"><thead><tr><th>Instrument</th><th>Amount</th><th>P&L</th><th>Action</th></tr></thead><tbody>';
+                data.Data.forEach(position => {
+                    html += `<tr>
+                        <td>${position.DisplayAndFormat.Symbol}</td>
+                        <td>${position.Amount}</td>
+                        <td>${position.ProfitLossOnTrade ? position.ProfitLossOnTrade.toFixed(2) : 'N/A'}</td>
+                        <td><button class="btn btn-sm btn-danger" onclick="closePosition('${position.PositionId}')">Close</button></td>
+                    </tr>`;
+                });
+                html += '</tbody></table>';
+                positionsDiv.innerHTML = html;
+            } else {
+                positionsDiv.innerHTML = '<p>No open positions</p>';
+            }
+        } catch (error) {
+            console.error('Error loading positions:', error);
+        }
+    }
+
+    async function loadOrders() {
+        if (!accountKey) return;
+        
+        try {
+            const response = await fetch(`/api/orders?account_key=${accountKey}`);
+            const data = await response.json();
+            
+            const ordersDiv = document.getElementById('orders');
+            if (data.Data && data.Data.length > 0) {
+                let html = '<table class="table table-sm"><thead><tr><th>Instrument</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead><tbody>';
+                data.Data.forEach(order => {
+                    html += `<tr>
+                        <td>${order.DisplayAndFormat.Symbol}</td>
+                        <td>${order.OrderType}</td>
+                        <td>${order.Amount}</td>
+                        <td>${order.Status}</td>
+                    </tr>`;
+                });
+                html += '</tbody></table>';
+                ordersDiv.innerHTML = html;
+            } else {
+                ordersDiv.innerHTML = '<p>No active orders</p>';
+            }
+        } catch (error) {
+            console.error('Error loading orders:', error);
+        }
+    }
+
+    document.getElementById('orderForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        
+        if (!accountKey) {
+            alert('Account not loaded');
+            return;
+        }
+        
+        const orderData = {
+            account_key: accountKey,
+            uic: parseInt(document.getElementById('orderUic').value),
+            asset_type: 'FxSpot',
+            amount: parseFloat(document.getElementById('orderAmount').value),
+            buy_sell: document.getElementById('orderDirection').value,
+            order_type: document.getElementById('orderType').value
+        };
+        
+        try {
+            const response = await fetch('/api/order', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(orderData)
+            });
+            
+            const result = await response.json();
+            
+            if (result.OrderId) {
+                alert('Order placed successfully!');
+                loadPositions();
+                loadOrders();
+                document.getElementById('orderForm').reset();
+            } else {
+                alert('Order failed: ' + (result.error || 'Unknown error'));
+            }
+        } catch (error) {
+            console.error('Error placing order:', error);
+            alert('Error placing order');
+        }
+    });
+
+    async function closePosition(positionId) {
+        if (!confirm('Are you sure you want to close this position?')) return;
+        
+        try {
+            const response = await fetch(`/api/position/${positionId}`, {
+                method: 'DELETE'
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+                alert('Position closed successfully!');
+                loadPositions();
+            } else {
+                alert('Failed to close position: ' + (result.error || 'Unknown error'));
+            }
+        } catch (error) {
+            console.error('Error closing position:', error);
+            alert('Error closing position');
+        }
+    }
+</script>
+{% endblock %}
